@@ -12,17 +12,31 @@ module.exports = async ({ github, context, core }) => {
     const repo = context.repo.repo;
     const runId = context.runId;
     const jobName = context.job;
+    const runnerName = process.env.RUNNER_NAME;
     const runAttempt = Number(
         context.runAttempt ?? process.env.GITHUB_RUN_ATTEMPT ?? 1
     );
+    const runUrl = `https://github.com/${owner}/${repo}/actions/runs/${runId}`;
 
     core.info(`Owner: ${owner}`);
     core.info(`Repo: ${repo}`);
     core.info(`Run ID: ${runId}`);
     core.info(`Job Name: ${jobName}`);
+    core.info(`Runner Name: ${runnerName}`);
     core.info(`Run Attempt: ${runAttempt}`);
 
     const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    /**
+     * A matrix job is listed as `<job> (<matrix values>)`, which
+     * `context.job` doesn't include, so the exact name match misses every
+     * shard. The shard in progress on this runner is this job.
+     */
+    const isThisMatrixJob = (j) =>
+        Boolean(runnerName) &&
+        j.runner_name === runnerName &&
+        j.status === "in_progress" &&
+        j.name.startsWith(`${jobName} (`);
 
     async function findJobUrl() {
         for (let i = 0; i < 5; i++) {
@@ -42,6 +56,8 @@ module.exports = async ({ github, context, core }) => {
                         id: j.id,
                         name: j.name,
                         attempt: j.run_attempt,
+                        status: j.status,
+                        runner: j.runner_name,
                         url: j.html_url,
                     })),
                     null,
@@ -54,7 +70,9 @@ module.exports = async ({ github, context, core }) => {
                     (j) =>
                         j.name === jobName &&
                         (j.run_attempt ?? runAttempt) === runAttempt
-                ) || data.jobs.find((j) => j.name === jobName);
+                ) ||
+                data.jobs.find((j) => j.name === jobName) ||
+                data.jobs.find(isThisMatrixJob);
 
             if (match && match.html_url) {
                 core.info(`Matched job ${match.id} (${match.name})`);
@@ -65,10 +83,22 @@ module.exports = async ({ github, context, core }) => {
         }
 
         core.info("⚠️ Job not found, falling back to run URL");
-        return `https://github.com/${owner}/${repo}/actions/runs/${runId}`;
+        return runUrl;
     }
 
-    const details_url = await findJobUrl();
+    /**
+     * The job URL only picks the check's link. A lookup that still fails
+     * after github-script's retries links the run instead of failing the job.
+     */
+    const details_url = await findJobUrl().catch((err) => {
+        const reason = err?.status
+            ? `HTTP ${err.status}: ${err.message}`
+            : (err?.message ?? err);
+        core.warning(
+            `Could not look up this job's URL (${reason}); linking the run instead.`
+        );
+        return runUrl;
+    });
 
     core.info(`Updating check ${checkRunId} → in_progress`);
     core.info(`details_url = ${details_url}`);
