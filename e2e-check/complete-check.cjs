@@ -36,13 +36,20 @@ module.exports = async ({ github, context, core }) => {
     /**
      * A matrix job is listed as `<job> (<matrix values>)`, which
      * `context.job` doesn't include, so the exact name match misses every
-     * shard. The shard in progress on this runner is this job.
+     * shard. The shard in progress on this runner is this job, but a
+     * repo-level and an org-level runner can share a name, so it only
+     * counts when no other shard matches too.
      */
-    const isThisMatrixJob = (j) =>
-        Boolean(runnerName) &&
-        j.runner_name === runnerName &&
-        j.status === "in_progress" &&
-        j.name.startsWith(`${jobName} (`);
+    const findThisMatrixJob = (jobs) => {
+        if (!runnerName) return undefined;
+        const shards = jobs.filter(
+            (j) =>
+                j.runner_name === runnerName &&
+                j.status === "in_progress" &&
+                j.name.startsWith(`${jobName} (`)
+        );
+        return shards.length === 1 ? shards[0] : undefined;
+    };
 
     async function findJobUrl() {
         core.info("Fetching job list…");
@@ -77,7 +84,7 @@ module.exports = async ({ github, context, core }) => {
                     (j.run_attempt ?? runAttempt) === runAttempt
             ) ||
             data.jobs.find((j) => j.name === jobName) ||
-            data.jobs.find(isThisMatrixJob);
+            findThisMatrixJob(data.jobs);
 
         return match?.html_url ?? runUrl;
     }
