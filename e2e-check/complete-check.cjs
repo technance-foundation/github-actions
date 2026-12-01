@@ -54,17 +54,25 @@ module.exports = async ({ github, context, core }) => {
     async function findJobUrl() {
         core.info("Fetching job list…");
 
-        const { data } = await github.rest.actions.listJobsForWorkflowRun({
-            owner,
-            repo,
-            run_id: runId,
-            filter: "latest",
-        });
+        /**
+         * Every page (the API returns 30 jobs by default), so a shard on a
+         * later page can't slip past the single-match check.
+         */
+        const jobs = await github.paginate(
+            github.rest.actions.listJobsForWorkflowRun,
+            {
+                owner,
+                repo,
+                run_id: runId,
+                filter: "latest",
+                per_page: 100,
+            }
+        );
 
         core.info("Jobs returned:");
         core.info(
             JSON.stringify(
-                data.jobs.map((j) => ({
+                jobs.map((j) => ({
                     id: j.id,
                     name: j.name,
                     attempt: j.run_attempt,
@@ -78,13 +86,13 @@ module.exports = async ({ github, context, core }) => {
         );
 
         const match =
-            data.jobs.find(
+            jobs.find(
                 (j) =>
                     j.name === jobName &&
                     (j.run_attempt ?? runAttempt) === runAttempt
             ) ||
-            data.jobs.find((j) => j.name === jobName) ||
-            findThisMatrixJob(data.jobs);
+            jobs.find((j) => j.name === jobName) ||
+            findThisMatrixJob(jobs);
 
         return match?.html_url ?? runUrl;
     }
