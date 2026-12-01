@@ -79,6 +79,12 @@ runs:
               CHECK_RUN_ID: ${{ inputs.check-run-id }}
           with:
               github-token: ${{ inputs.token }}
+              # A single 5xx or network error from the GitHub API must not
+              # fail an E2E job, so every github-script step in this action
+              # retries up to 3 times (Octokit waits 1s, 4s, then 9s). The
+              # default retry-exempt codes (400, 401, 403, 404, 422) still
+              # fail at once.
+              retries: 3
               script: |
                   core.info("### E2E CHECK — DEBUG (Check Run Lookup)");
                   const id = Number(process.env.CHECK_RUN_ID);
@@ -111,6 +117,7 @@ runs:
               CHECK_RUN_ID: ${{ inputs.check-run-id }}
           with:
               github-token: ${{ inputs.token }}
+              retries: 3
               script: |
                   const run = require('./.github/actions/github-actions/e2e-check/mark-in-progress.cjs');
                   await run({ github, context, core });
@@ -125,6 +132,7 @@ runs:
               JOB_STATUS: ${{ inputs.job-status }}
           with:
               github-token: ${{ inputs.token }}
+              retries: 3
               script: |
                   const run = require('./.github/actions/github-actions/e2e-check/complete-check.cjs');
                   await run({ github, context, core });
