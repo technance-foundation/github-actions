@@ -11,8 +11,8 @@ branding:
 inputs:
     # Node / pnpm
     node-version:
-        description: "Explicit Node.js version"
-        default: "20"
+        description: "Explicit Node.js version (22.14 or later for npm trusted publishing)"
+        default: "24"
         required: false
     pnpm-version:
         description: "pnpm version to install"
@@ -29,7 +29,10 @@ inputs:
         default: "https://registry.npmjs.org"
         required: false
     npm-token:
-        description: "NPM token for authentication (optional, required for publishing)"
+        description: >
+            Read-only npm token for installing private packages (optional).
+            Publishing uses npm trusted publishing (OIDC): the calling job needs `id-token: write`
+            and each package needs a trusted publisher on npmjs.com that names the calling workflow file.
         required: false
 
     # Token used for pushing release commits
@@ -120,6 +123,24 @@ runs:
               cache: ${{ inputs.cache }}
               cache-dependency-path: |
                   **/pnpm-lock.yaml
+
+        # npm trusted publishing (OIDC) needs npm 11.5.1+ on Node 22.14+. Node 24 bundles a new
+        # enough npm; older Node lines get npm upgraded here.
+        - name: Ensure npm supports trusted publishing
+          shell: bash
+          run: |
+              set -euo pipefail
+              at_least() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" = "$1" ]; }
+              node_version="$(node -p 'process.versions.node')"
+              if ! at_least 22.14.0 "$node_version"; then
+                echo "::warning::Node $node_version is older than 22.14.0, so npm trusted publishing (OIDC) is unavailable. Set node-version to 24."
+              fi
+              npm_version="$(npm -v)"
+              if ! at_least 11.5.1 "$npm_version"; then
+                echo "npm $npm_version is older than 11.5.1; installing npm 11."
+                npm install -g npm@11
+              fi
+              echo "Node $node_version, npm $(npm -v)"
 
         - name: Verify required tools
           shell: bash

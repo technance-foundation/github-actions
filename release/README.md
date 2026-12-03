@@ -53,27 +53,39 @@ If your branch protections require:
 
 ```yaml
 with:
-    npm-token: ${{ secrets.NPM_PUBLISH_TOKEN }}
     push-token: ${{ secrets.RELEASE_PUSH_TOKEN }}
 ```
 
 ---
 
-## 🔐 Token & Auth Requirements (Important)
+## 🔐 npm Publishing: Trusted Publishing (OIDC)
 
-Some publish setups require **multiple tokens to be present** depending on your publish scripts and tooling.
+The action publishes through [npm trusted publishing](https://docs.npmjs.com/trusted-publishers): npm exchanges the job's GitHub OIDC token for a short-lived publish credential, so no npm publish token is stored.
 
-### Recommended workflow env setup
+1. Give the calling job `id-token: write`.
+2. Use Node 22.14 or later (the default, `24`, works). The action upgrades npm to 11.5.1+ when the bundled one is older.
+3. Give each published package a `repository` field that matches the GitHub repository (add `directory` in a monorepo):
+
+    ```json
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/<org>/<repo>.git",
+        "directory": "packages/<name>"
+    }
+    ```
+
+4. On npmjs.com, add a trusted publisher to each package (Settings → Trusted publishing → GitHub Actions), or run `npm trust github <package> --repo <org>/<repo> --file <workflow>.yml --allow-publish`. Name the **calling** workflow file in `.github/workflows/` (e.g. `release.yml`), not this action. A new trusted publisher must be used by a publish within 2 days or it expires.
+5. After the first successful publish, set the package's Publishing access to "Require two-factor authentication and disallow tokens".
+
+Pass `npm-token` only when the install needs private packages, and give it a read-only token:
 
 ```yaml
 env:
     GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    NPM_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN }}
-    NODE_AUTH_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN }}
+    NPM_TOKEN: ${{ secrets.NPM_TOKEN }} # read-only, only for private dependencies
 ```
 
-- `npm-token` input is used to authenticate npm (`~/.npmrc`)
-- `NODE_AUTH_TOKEN` is required by some publish flows/tools
+- `npm-token` authenticates installs; when trusted publishing is configured, npm and pnpm use OIDC for the publish itself
 - `push-token` controls pushing **release commits** and **tags**
 
 ---
@@ -82,11 +94,11 @@ env:
 
 | Name                | Default                                        | Description                                                                                        |
 | ------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `node-version`      | `20`                                           | Node.js version                                                                                    |
+| `node-version`      | `24`                                           | Node.js version (22.14+ for trusted publishing)                                                    |
 | `pnpm-version`      | `9.0.6`                                        | pnpm version                                                                                       |
 | `cache`             | `pnpm`                                         | Cache strategy for `actions/setup-node`                                                            |
 | `npm-registry`      | `https://registry.npmjs.org`                   | NPM registry URL                                                                                   |
-| `npm-token`         |                                                | NPM token for publishing (required for publish)                                                    |
+| `npm-token`         |                                                | Read-only npm token for private dependencies; publishing uses trusted publishing (OIDC)           |
 | `push-token`        | _(empty)_                                      | Token used to push release commits and tags. Required if branch protection blocks workflow pushes. |
 | `install-command`   | `pnpm install --frozen-lockfile`               | Dependency install command                                                                         |
 | `build-command`     | `pnpm build`                                   | Build command                                                                                      |
@@ -218,16 +230,13 @@ jobs:
 
         env:
             GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-            NPM_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN }}
-            NODE_AUTH_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN }}
 
         steps:
             - name: Run automated release
               uses: technance-foundation/github-actions/release@main
               with:
-                  node-version: "22"
+                  node-version: "24"
                   pnpm-version: "10.15.0"
-                  npm-token: ${{ env.NPM_TOKEN }}
                   push-token: ${{ secrets.RELEASE_PUSH_TOKEN }}
                   git-user-name: "technance-bot"
                   git-user-email: "technance-bot@users.noreply.github.com"
@@ -241,7 +250,7 @@ jobs:
 2. Configure git identity
 3. Setup Node.js and pnpm
 4. Verify required tools (`jq`)
-5. Authenticate npm registry (if `npm-token` is provided)
+5. Make sure npm supports trusted publishing, then authenticate npm installs (if `npm-token` is provided)
 6. Detect pending Changesets (creates `release.json` and `release.filtered.json`)
     - Filters out ignored packages from `.changeset/config.json`
     - Filters out any `private: true` packages by scanning `package.json` files
