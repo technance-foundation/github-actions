@@ -157,13 +157,18 @@ runs:
                 exit 1
               fi
 
-        - name: Authenticate NPM registry (optional)
-          if: ${{ inputs.npm-token != '' }}
+        # setup-node points npm and pnpm at its own .npmrc (NPM_CONFIG_USERCONFIG), which reads
+        # NODE_AUTH_TOKEN and gets a placeholder value when none is set. Export the read token for
+        # installs, or an empty value so no placeholder is sent; publishing authenticates through OIDC.
+        - name: Authenticate npm installs
           shell: bash
           env:
               NPM_TOKEN: ${{ inputs.npm-token }}
           run: |
-              echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > ~/.npmrc
+              if [ -n "$NPM_TOKEN" ]; then
+                echo "::add-mask::$NPM_TOKEN"
+              fi
+              echo "NODE_AUTH_TOKEN=$NPM_TOKEN" >> "$GITHUB_ENV"
 
         - name: Check for pending changesets
           id: changeset-status
