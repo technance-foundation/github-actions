@@ -140,7 +140,13 @@ runs:
                 echo "npm $npm_version is older than 11.5.1; installing npm 11."
                 npm install -g npm@11
               fi
-              echo "Node $node_version, npm $(npm -v)"
+              # pnpm 11.0.0-11.0.6 publish natively and skip OIDC whenever a token is configured.
+              pnpm_version="$(pnpm -v)"
+              if [[ "$pnpm_version" == 11.0.* ]] && ! at_least 11.0.7 "$pnpm_version"; then
+                echo "::error::pnpm $pnpm_version skips trusted publishing when a token is configured. Use pnpm 11.0.7 or later."
+                exit 1
+              fi
+              echo "Node $node_version, npm $(npm -v), pnpm $pnpm_version"
 
         - name: Verify required tools
           shell: bash

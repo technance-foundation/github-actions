@@ -63,7 +63,7 @@ with:
 The action publishes through [npm trusted publishing](https://docs.npmjs.com/trusted-publishers): npm exchanges the job's GitHub OIDC token for a short-lived publish credential, so no npm publish token is stored.
 
 1. Give the calling job `id-token: write`.
-2. Use Node 22.14 or later (the default, `24`, works). The action upgrades npm to 11.5.1+ when the bundled one is older.
+2. Use Node 22.14 or later (the default, `24`, works). The action upgrades npm to 11.5.1+ when the bundled one is older. With pnpm 11, use 11.0.7 or later: earlier 11.0.x releases skip OIDC when a token is configured, and the action stops on them.
 3. Give each published package a `repository` field that matches the GitHub repository (add `directory` in a monorepo):
 
     ```json
@@ -74,7 +74,7 @@ The action publishes through [npm trusted publishing](https://docs.npmjs.com/tru
     }
     ```
 
-4. On npmjs.com, add a trusted publisher to each package (Settings → Trusted publishing → GitHub Actions), or run `npm trust github <package> --repo <org>/<repo> --file <workflow>.yml --allow-publish`. Name the **calling** workflow file in `.github/workflows/` (e.g. `release.yml`), not this action. A new trusted publisher must be used by a publish within 2 days or it expires.
+4. On npmjs.com, add a trusted publisher to each package (Settings → Trusted publishing → GitHub Actions), or run `npm trust github <package> --repo <org>/<repo> --file <workflow>.yml --allow-publish` (needs npm 11.15.0 or later and a 2FA login). Name the **calling** workflow file in `.github/workflows/` (e.g. `release.yml`), not this action. A new trusted publisher must be used by a publish within 2 days or it expires.
 5. After the first successful publish, set the package's Publishing access to "Require two-factor authentication and disallow tokens".
 
 Pass `npm-token` only when the install needs private packages, and give it a read-only token:
@@ -85,7 +85,7 @@ env:
     NPM_TOKEN: ${{ secrets.NPM_TOKEN }} # read-only, only for private dependencies
 ```
 
-- `npm-token` authenticates installs; when trusted publishing is configured, npm and pnpm use OIDC for the publish itself
+- `npm-token` authenticates installs: the action exports it as `NODE_AUTH_TOKEN`, which the `.npmrc` written by `actions/setup-node` reads. When trusted publishing is configured, npm and pnpm use OIDC for the publish itself
 - `push-token` controls pushing **release commits** and **tags**
 
 ---
